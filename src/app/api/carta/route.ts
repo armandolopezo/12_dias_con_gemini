@@ -1,13 +1,27 @@
 import { NextRequest, NextResponse } from "next/server";
+import { GoogleGenAI } from "@google/genai";
 import {
-  generarRespuesta,
+  construirPromptCarta,
   MAX_CARTA_LENGTH,
   MAX_CIUDAD_LENGTH,
   MAX_NOMBRE_LENGTH,
+  SANTA_SYSTEM_INSTRUCTION,
 } from "@/lib/santa";
-import { guardarCarta, obtenerCartasRecientes } from "@/lib/store";
+import { guardarCarta } from "@/lib/store";
+
+export { GET } from "../cartas/route";
 
 export const dynamic = "force-dynamic";
+
+const GEMINI_MODEL = "gemini-3.8-flash";
+const VERTEX_PROJECT = "gdp-event-rzvo5m";
+const VERTEX_LOCATION = "global";
+
+const ai = new GoogleGenAI({
+  vertexai: true,
+  project: VERTEX_PROJECT,
+  location: VERTEX_LOCATION,
+});
 
 type ValidacionCampo =
   | { ok: true; valor: string }
@@ -35,13 +49,6 @@ function validarCampoTexto(
   }
 
   return { ok: true, valor: limpio };
-}
-
-export async function GET() {
-  return NextResponse.json(
-    { cartas: obtenerCartasRecientes() },
-    { status: 200 },
-  );
 }
 
 export async function POST(request: NextRequest) {
@@ -81,18 +88,59 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: cartaVal.error }, { status: 400 });
   }
 
-  const respuesta = await generarRespuesta({
-    nombre: nombreVal.valor,
-    ciudad: ciudadVal.valor,
-    carta: cartaVal.valor,
-  });
+  let respuesta = "";
+  try {
+    const result = await ai.models.generateContent({
+      model: GEMINI_MODEL,
+      contents: construirPromptCarta({
+        nombre: nombreVal.valor,
+        ciudad: ciudadVal.valor,
+        carta: cartaVal.valor,
+      }),
+      config: {
+        systemInstruction: SANTA_SYSTEM_INSTRUCTION,
+        temperature: 0.85,
+      },
+    });
+    respuesta = result.text?.trim() ?? "";
+  } catch (error) {
+    console.error("Error al generar la respuesta de Santa con Vertex AI:", error);
+    return NextResponse.json(
+      {
+        error:
+          "Los elfos tuvieron un problema comunicándose con el taller de Santa. Intenta de nuevo en unos instantes.",
+      },
+      { status: 502 },
+    );
+  }
 
-  const registro = guardarCarta({
-    nombre: nombreVal.valor,
-    ciudad: ciudadVal.valor,
-    carta: cartaVal.valor,
-    respuesta,
-  });
+  if (!respuesta) {
+    return NextResponse.json(
+      {
+        error:
+          "Santa no pudo redactar la postal en este momento. Intenta enviar tu carta nuevamente.",
+      },
+      { status: 502 },
+    );
+  }
 
-  return NextResponse.json({ carta: registro }, { status: 201 });
+  try {
+    const registro = await guardarCarta({
+      nombre: nombreVal.valor,
+      ciudad: ciudadVal.valor,
+      carta: cartaVal.valor,
+      respuesta,
+    });
+
+    return NextResponse.json({ respuesta, carta: registro }, { status: 201 });
+  } catch (error) {
+    console.error("Error al guardar la carta en Firestore:", error);
+    return NextResponse.json(
+      {
+        error:
+          "Santa redactó su respuesta, pero no pudo guardarse en el buzón del Polo Norte. Intenta de nuevo.",
+      },
+      { status: 502 },
+    );
+  }
 }

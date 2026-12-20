@@ -64,7 +64,7 @@ export default function Home() {
 
   const cargarCartasRecientes = useCallback(async () => {
     try {
-      const res = await fetch("/api/carta", { cache: "no-store" });
+      const res = await fetch("/api/cartas", { cache: "no-store" });
       if (!res.ok) return;
       const data = (await res.json()) as { cartas?: RegistroCarta[] };
       if (Array.isArray(data.cartas)) {
@@ -79,7 +79,7 @@ export default function Home() {
 
   useEffect(() => {
     let activo = true;
-    fetch("/api/carta", { cache: "no-store" })
+    fetch("/api/cartas", { cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) return;
         const data = (await res.json()) as { cartas?: RegistroCarta[] };
@@ -138,19 +138,34 @@ export default function Home() {
         }),
       });
 
-      const data = (await res.json()) as { carta?: RegistroCarta; error?: string };
+      const data = (await res.json()) as {
+        respuesta?: string;
+        carta?: RegistroCarta;
+        error?: string;
+      };
 
-      if (!res.ok || !data.carta) {
+      if (!res.ok || !data.respuesta) {
         setErrorForm(
           data.error ?? "No se pudo entregar tu carta en este momento. Intenta nuevamente.",
         );
         return;
       }
 
-      setPostalActiva(data.carta);
+      const postalNueva: RegistroCarta = data.carta
+        ? { ...data.carta, respuesta: data.respuesta }
+        : {
+            id: crypto.randomUUID(),
+            nombre: nombreLimpio,
+            ciudad: ciudadLimpia,
+            carta: cartaLimpia,
+            respuesta: data.respuesta,
+            creadaEn: new Date().toISOString(),
+          };
+
+      setPostalActiva(postalNueva);
       setCartasRecientes((prev) => [
-        data.carta!,
-        ...prev.filter((item) => item.id !== data.carta!.id),
+        postalNueva,
+        ...prev.filter((item) => item.id !== postalNueva.id),
       ]);
       setCarta("");
     } catch {
@@ -504,7 +519,7 @@ export default function Home() {
 
                         {/* Cuerpo manuscrito sobre líneas de postal */}
                         <div className="space-y-4">
-                          <p className="font-handwriting postcard-ruled pb-1 text-xl leading-[32px] text-[#221812] sm:text-[23px]">
+                          <p className="font-handwriting postcard-ruled whitespace-pre-line pb-1 text-xl leading-[32px] text-[#221812] sm:text-[23px]">
                             {postalActiva.respuesta}
                           </p>
 
